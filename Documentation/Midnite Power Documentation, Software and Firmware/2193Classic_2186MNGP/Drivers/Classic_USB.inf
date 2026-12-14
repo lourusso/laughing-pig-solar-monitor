@@ -1,0 +1,74 @@
+
+;
+; This INF works for Windows XP SP2, Windows XP x64,
+; Windows Vista x86, Windows Vista x64, and Windows 7 x86 and x64.
+; This INF will work with Windows XP, and Windows XP SP1
+; after applying specific hotfixes
+; (I have no idea what those hotfixes might be... boB)
+
+[Version]
+Signature    = "$Chicago$"
+Class        = Ports
+ClassGuid    = {4D36E978-E325-11CE-BFC1-08002BE10318}
+Provider     = %Provider%
+DriverVer    = 05/31/2010,3.1.0.0
+CatalogFile  = g_serial.cat
+
+[Manufacturer]
+%Provider%=GSerialDeviceList, NTamd64, NTia64
+
+[GSerialDeviceList]
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+
+[GSerialDeviceList.NTamd64]
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+
+[GSerialDeviceList.NTia64]
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+%GSERIAL%=GSerialInstall,  USB\VID_FFFF&PID_0005
+
+[GSerialInstall]
+include=mdmcpq.inf
+CopyFiles=FakeModemCopyFileSection		; Replace above with this one
+AddReg=GSerialAddReg
+
+[GSerialCopyFiles]
+usbser.sys			;not sure if needs to be here or not
+
+[SourceDisksFiles]
+
+[SourceDisksNames]
+1=%Linux_Gadget_Rocks%,,,
+
+[DestinationDirs]
+;DefaultDestDir           = 10			;Comment this line out using ;
+DefaultDestDir=10, System32\Drivers		;ADD this line WAS NOT HERE
+FakeModemCopyFileSection =12
+;GSerialCopyFiles         = 12
+;DefaultDestDir=10,System32\Drivers		; WAS NOT HERE
+
+[GSerialAddReg]
+HKR,,DevLoader,,*ntkern
+HKR,,NTMPDriver,,usbser.sys
+HKR,,EnumPropPages32,,"MsPorts.dll,SerialPortPropPageProvider"
+
+[GSerialInstall.Services]
+include=mdmcpq.inf
+AddService = usbser,0x0002,GSerialService
+
+[GSerialService]
+include=mdmcpq.inf
+DisplayName = %GSERIAL_DISPLAY_NAME%
+ServiceType = 1                  ; SERVICE_KERNEL_DRIVER
+StartType = 3                    ; SERVICE_DEMAND_START
+ErrorControl = 1                 ; SERVICE_ERROR_NORMAL
+ServiceBinary = %10%\System32\Drivers\usbser.sys
+LoadOrderGroup = Base
+
+[Strings]
+Provider             = "MidNite Solar Inc."
+GSERIAL              = "USB CDC serial port emulation"
+GSERIAL_DISPLAY_NAME = "MidNite Solar USB CDC serial port emulation"
+

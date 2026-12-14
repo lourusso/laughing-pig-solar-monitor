@@ -362,41 +362,72 @@ document.addEventListener("DOMContentLoaded", () => {
     renderFilteredTable(diagSearch.value.toLowerCase().trim());
   }
 
-  // --- DISCOVER AES LITHIUM BATTERY & LYNK II RENDERER ---
+  // --- DISCOVER HELIOS ESS LITHIUM BATTERY & LYNK II RENDERER ---
   function renderDiscoverBatteryView(payload, d) {
-    deviceTitle.textContent = "Discover AES Lithium Battery & LYNK II";
+    deviceTitle.textContent = "Discover Helios ESS Batteries (2×) & LYNK II";
     deviceSubtitle.textContent = "Closed-Loop Battery Management System (BMS) Telemetry Passed to Sunny Island 6048";
-    badgeModel.textContent = payload.model || "Discover AES LiFePO4 (LYNK II Gateway)";
+    badgeModel.textContent = payload.model || "2× Discover Helios ESS LiFePO4 (LYNK II Gateway)";
     badgeProtocol.textContent = "AEbus ➔ LYNK II CAN ➔ SI ComSync";
 
-    const isCharging = (d.battery_current || 0) >= 0;
-    const currentVal = d.battery_current || 0;
-    const signCurrent = (currentVal > 0 ? "+" : "") + currentVal.toFixed(1);
-    const powerVal = Math.round(Math.abs(d.battery_power_watts || (d.battery_voltage * d.battery_current) || 0));
+    const isOnline = d.online !== false && d.battery_voltage !== undefined && d.battery_voltage !== null;
+    const rawChannels = Array.isArray(d.raw_channels) ? d.raw_channels : [];
+    const getChannelNum = (directVal, keys) => {
+      if (!isOnline) return null;
+      if (directVal !== undefined && directVal !== null && directVal !== "" && !Number.isNaN(Number(directVal))) {
+        return Number(directVal);
+      }
+      for (const key of keys) {
+        const ch = rawChannels.find((c) => c && (c.meta === key || c.name === key));
+        if (ch && ch.value !== undefined && ch.value !== null && ch.value !== "" && !Number.isNaN(Number(ch.value))) {
+          return Number(ch.value);
+        }
+      }
+      return null;
+    };
+
+    const socVal = getChannelNum(d.battery_soc, ["BatSoc"]);
+    const sohVal = getChannelNum(d.battery_soh, ["BatSoh", "Soh"]);
+    const voltsVal = getChannelNum(d.battery_voltage, ["BatVtg"]);
+    const currentVal = getChannelNum(d.battery_current, ["BatCur"]);
+    const tempFVal = !isOnline
+      ? null
+      : (d.battery_temp_f !== undefined && d.battery_temp_f !== null
+          ? Number(d.battery_temp_f)
+          : (d.battery_temp_c !== undefined && d.battery_temp_c !== null ? Number(d.battery_temp_c) * 1.8 + 32 : null));
+    const powerRaw = !isOnline
+      ? null
+      : (d.battery_power_watts !== undefined && d.battery_power_watts !== null
+          ? Number(d.battery_power_watts)
+          : (voltsVal !== null && currentVal !== null ? voltsVal * currentVal : null));
+
+    const isCharging = currentVal !== null ? currentVal >= 0 : null;
+    const signCurrent = currentVal !== null ? `${currentVal > 0 ? "+" : ""}${currentVal.toFixed(1)} A` : "N/A";
+    const powerAbsStr = powerRaw !== null ? `${Math.round(Math.abs(powerRaw))} W` : "N/A";
+    const hasLiveLink = isOnline && socVal !== null && voltsVal !== null && voltsVal > 0;
 
     heroGrid.innerHTML = `
       <div class="stat-card">
         <div class="stat-header">
           <span class="stat-title">STATE OF CHARGE (SOC)</span>
-          <span class="stat-badge">SoH: ${(d.battery_soh || 100).toFixed(0)}%</span>
+          <span class="stat-badge">SoH: ${sohVal !== null ? `${sohVal.toFixed(0)}%` : "N/A"}</span>
         </div>
-        <div class="stat-main" style="color: var(--battery-color);">${(d.battery_soc || 0).toFixed(0)}%</div>
+        <div class="stat-main" style="color: var(--battery-color);">${socVal !== null ? `${socVal.toFixed(0)}%` : "N/A"}</div>
         <div class="stat-footer">
-          <span>Target: ${(d.target_charge_voltage || 54.4).toFixed(1)} V</span>
-          <span>Cut-Out: ${(d.low_voltage_cutoff || 48.0).toFixed(1)} V</span>
+          <span>CAN 0x355 / BatSoc</span>
+          <span>${hasLiveLink ? "Closed-Loop Active" : "Link: N/A"}</span>
         </div>
       </div>
 
       <div class="stat-card">
         <div class="stat-header">
           <span class="stat-title">BATTERY CURRENT</span>
-          <span class="stat-badge" style="color: ${isCharging ? 'var(--charging-color)' : 'var(--discharging-color)'};">${isCharging ? "Charging" : "Discharging"}</span>
+          <span class="stat-badge" style="color: ${isCharging === null ? '#94a3b8' : (isCharging ? 'var(--charging-color)' : 'var(--discharging-color)')};">${isCharging === null ? "N/A" : (isCharging ? "Charging" : "Discharging")}</span>
         </div>
-        <div class="stat-main" style="color: ${isCharging ? 'var(--charging-color)' : 'var(--discharging-color)'};">
-          ${signCurrent} A
+        <div class="stat-main" style="color: ${isCharging === null ? '#94a3b8' : (isCharging ? 'var(--charging-color)' : 'var(--discharging-color)')};">
+          ${signCurrent}
         </div>
         <div class="stat-footer">
-          <span>Flow: ${powerVal} W</span>
+          <span>Flow: ${powerAbsStr}</span>
           <span>BMS Net Current</span>
         </div>
       </div>
@@ -406,10 +437,10 @@ document.addEventListener("DOMContentLoaded", () => {
           <span class="stat-title">BATTERY VOLTAGE</span>
           <span class="stat-badge">48V Nominal</span>
         </div>
-        <div class="stat-main" style="color: #38bdf8;">${(d.battery_voltage || 0).toFixed(1)} V</div>
+        <div class="stat-main" style="color: #38bdf8;">${voltsVal !== null ? `${voltsVal.toFixed(1)} V` : "N/A"}</div>
         <div class="stat-footer">
           <span>Bus: ComSync In</span>
-          <span>Setpoint: 54.4 V</span>
+          <span>CAN 0x356 / BatVtg</span>
         </div>
       </div>
 
@@ -418,10 +449,10 @@ document.addEventListener("DOMContentLoaded", () => {
           <span class="stat-title">INTERNAL CELL TEMP</span>
           <span class="stat-badge">BMS Sensor</span>
         </div>
-        <div class="stat-main" style="color: #10b981;">${(d.battery_temp_f !== undefined ? d.battery_temp_f : ((d.battery_temp_c || 25) * 1.8 + 32)).toFixed(1)} °F</div>
+        <div class="stat-main" style="color: #10b981;">${tempFVal !== null ? `${tempFVal.toFixed(1)} °F` : "N/A"}</div>
         <div class="stat-footer">
           <span>CAN 0x356 / BatTmp</span>
-          <span>Alarms: Normal</span>
+          <span>Live BMS Temp</span>
         </div>
       </div>
     `;
@@ -432,64 +463,49 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="params-grid">
           <div class="param-card">
             <span class="param-label">State of Charge (SoC)</span>
-            <span class="param-val" style="color: var(--battery-color);">${(d.battery_soc || 0).toFixed(1)}%</span>
+            <span class="param-val" style="color: var(--battery-color);">${socVal !== null ? `${socVal.toFixed(1)}%` : "N/A"}</span>
             <span class="param-sub">CAN 0x355 / SI Register BatSoc</span>
           </div>
           <div class="param-card">
             <span class="param-label">State of Health (SoH)</span>
-            <span class="param-val">${(d.battery_soh || 100).toFixed(1)}%</span>
+            <span class="param-val">${sohVal !== null ? `${sohVal.toFixed(1)}%` : "N/A"}</span>
             <span class="param-sub">CAN 0x355 / SI Register Soh</span>
           </div>
           <div class="param-card">
             <span class="param-label">Battery Terminal Voltage</span>
-            <span class="param-val" style="color: #38bdf8;">${(d.battery_voltage || 0).toFixed(2)} V</span>
+            <span class="param-val" style="color: #38bdf8;">${voltsVal !== null ? `${voltsVal.toFixed(2)} V` : "N/A"}</span>
             <span class="param-sub">CAN 0x356 / SI Register BatVtg</span>
           </div>
           <div class="param-card">
             <span class="param-label">Net Battery Current</span>
-            <span class="param-val" style="color: ${isCharging ? 'var(--charging-color)' : 'var(--discharging-color)'};">${signCurrent} A</span>
+            <span class="param-val" style="color: ${isCharging === null ? '#94a3b8' : (isCharging ? 'var(--charging-color)' : 'var(--discharging-color)')};">${signCurrent}</span>
             <span class="param-sub">CAN 0x356 / SI Register TotBatCur (+Chg, -Dischg)</span>
           </div>
           <div class="param-card">
             <span class="param-label">Battery Net Flow Power</span>
-            <span class="param-val">${(d.battery_power_watts || 0).toFixed(0)} W</span>
-            <span class="param-sub">${((d.battery_power_watts || 0) / 1000).toFixed(2)} kW Terminal Flow</span>
+            <span class="param-val">${powerRaw !== null ? `${powerRaw.toFixed(0)} W` : "N/A"}</span>
+            <span class="param-sub">${powerRaw !== null ? `${(powerRaw / 1000).toFixed(2)} kW Terminal Flow` : "Communication Unavailable"}</span>
           </div>
           <div class="param-card">
             <span class="param-label">Internal Cell Temperature</span>
-            <span class="param-val">${(d.battery_temp_f !== undefined ? d.battery_temp_f : ((d.battery_temp_c || 25) * 1.8 + 32)).toFixed(1)} °F</span>
+            <span class="param-val">${tempFVal !== null ? `${tempFVal.toFixed(1)} °F` : "N/A"}</span>
             <span class="param-sub">CAN 0x356 / BatTmp</span>
           </div>
         </div>
       </section>
 
       <section class="device-section">
-        <div class="device-section-title"><span>🎯</span> Dynamic Operating Limits Passed to SI 6048 (CAN 0x351)</div>
+        <div class="device-section-title"><span>🔗</span> Battery System & Closed-Loop Link</div>
         <div class="params-grid">
           <div class="param-card">
-            <span class="param-label">Target Charge Voltage</span>
-            <span class="param-val">54.4 V</span>
-            <span class="param-sub">CAN 0x351 / SI Register BatChrgVtg</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Low Battery Cut-Out</span>
-            <span class="param-val">48.0 V</span>
-            <span class="param-sub">CAN 0x351 / SI Register BatDiChgVtgMin</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Charge Current Limit</span>
-            <span class="param-val">130.0 A</span>
-            <span class="param-sub">CAN 0x351 / SI Register BatChrgCurMax</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Max Discharge Current</span>
-            <span class="param-val">130.0 A</span>
-            <span class="param-sub">CAN 0x351 / SI Register BatDiChgCurMax</span>
+            <span class="param-label">Closed-Loop Link</span>
+            <span class="param-val" style="color: ${hasLiveLink ? '#10b981' : '#94a3b8'};">${hasLiveLink ? "Connected" : "N/A"}</span>
+            <span class="param-sub">250 kbps RJ45 (ComSync In)</span>
           </div>
           <div class="param-card">
             <span class="param-label">Battery Chemistry</span>
             <span class="param-val">LiFePO4</span>
-            <span class="param-sub">Discover AES Lithium Iron Phosphate</span>
+            <span class="param-sub">2× Discover Helios ESS Lithium Iron Phosphate</span>
           </div>
           <div class="param-card">
             <span class="param-label">Inverter BMS Profile</span>
@@ -497,60 +513,9 @@ document.addEventListener("DOMContentLoaded", () => {
             <span class="param-sub">Sunny Island External BMS Mode</span>
           </div>
           <div class="param-card">
-            <span class="param-label">Closed-Loop Link</span>
-            <span class="param-val" style="color: #10b981;">Connected</span>
-            <span class="param-sub">250 kbps RJ45 (ComSync In)</span>
-          </div>
-          <div class="param-card">
             <span class="param-label">Nominal Bank Voltage</span>
             <span class="param-val">48 V</span>
             <span class="param-sub">Auto-set by SI on BMS Sync</span>
-          </div>
-        </div>
-      </section>
-
-      <section class="device-section">
-        <div class="device-section-title"><span>🛡️</span> BMS Safety Alarms & Watchdogs (CAN 0x35A)</div>
-        <div class="params-grid">
-          <div class="param-card">
-            <span class="param-label">General BMS Alarm</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 0: Bits 0-1</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">High Voltage Alarm</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 0: Bits 2-3</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Low Voltage Alarm</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 0: Bits 4-5</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">High Temp Discharge</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 0: Bits 6-7</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Low Temp Discharge</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 1: Bits 0-1</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">High Temp Charge</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 1: Bits 2-3</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">Low Temp Charge</span>
-            <span class="param-val" style="color: #10b981;">Normal</span>
-            <span class="param-sub">CAN 0x35A Byte 1: Bits 4-5</span>
-          </div>
-          <div class="param-card">
-            <span class="param-label">ComSync Heartbeat</span>
-            <span class="param-val" style="color: #10b981;">Active (1000ms)</span>
-            <span class="param-sub">1-Minute Timeout Watchdog</span>
           </div>
         </div>
       </section>
@@ -663,7 +628,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="device-section-title"><span>🔋</span> Energy Storage Link</div>
         <div class="params-grid">
           <div class="param-card" style="grid-column: 1 / -1; cursor: pointer;" onclick="window.location.href='/device/battery'">
-            <span class="param-label">Discover AES Lithium Battery & LYNK II Telemetry</span>
+            <span class="param-label">Discover Helios ESS Batteries (2×) & LYNK II Telemetry</span>
             <span class="param-val" style="color: #38bdf8; font-size: 1rem;">View dedicated Discover Battery & LYNK II closed-loop BMS telemetry ➔</span>
             <span class="param-sub">Shows real-time cell voltage, current, SoC, SoH, BMS limits and CAN registers</span>
           </div>
